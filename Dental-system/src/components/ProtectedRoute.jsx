@@ -7,8 +7,12 @@ import { useAuth } from '../context/AuthContext';
  * - Si hay sesión pero el rol no está permitido, redirige al panel correspondiente.
  */
 export default function ProtectedRoute({ children, roles }) {
-  const { currentUser } = useAuth();
+  const { currentUser, loading } = useAuth();
   const location = useLocation();
+
+  if (loading) {
+    return <div className="page"><div className="container"><p className="text-muted">Cargando sesión...</p></div></div>;
+  }
 
   if (!currentUser) {
     return <Navigate to="/login" replace state={{ from: location }} />;

@@ -1,170 +1,149 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { seedAppointments, seedClinics } from '../data/seed';
-import { load, save, uid } from '../utils/storage';
-import { DEFAULT_SCHEDULE } from '../utils/schedule';
+import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import { api } from '../api/client';
 import { useAuth } from './AuthContext';
 
 const DataContext = createContext(null);
-const CLINICS_KEY = 'dc_clinics';
-const APPTS_KEY = 'dc_appointments';
-
-function buildConfirmation(user, clinicName) {
-  const link = `${window.location.origin}/confirmar/${user.confirmationToken}`;
-  const subject = encodeURIComponent(`Confirma tu cuenta de administrador - ${clinicName}`);
-  const body = encodeURIComponent(
-    `Hola ${user.name},\n\nHas sido registrado como administrador de la clínica "${clinicName}" en DentalCare.\n\nConfirma tu cuenta en el siguiente enlace:\n${link}\n\nCredenciales de acceso:\nCorreo: ${user.email}\nContraseña: (la definida al momento del registro)\n\nSi no esperabas este correo, puedes ignorarlo.`,
-  );
-  return {
-    email: user.email,
-    name: user.name,
-    link,
-    mailto: `mailto:${user.email}?subject=${subject}&body=${body}`,
-  };
-}
 
 export function DataProvider({ children }) {
-  const { users, updateUsers } = useAuth();
-  const normalizeClinic = (c) => ({
-    ...c,
-    schedule: c.schedule || DEFAULT_SCHEDULE,
-    slotMinutes: c.slotMinutes || 30,
-    services: Array.isArray(c.services) ? c.services : [],
-  });
-  const [clinics, setClinics] = useState(() => load(CLINICS_KEY, seedClinics).map(normalizeClinic));
-  const [appointments, setAppointments] = useState(() => load(APPTS_KEY, seedAppointments));
+  const { currentUser, loading: authLoading } = useAuth();
+  const [clinics, setClinics] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => save(CLINICS_KEY, clinics), [clinics]);
-  useEffect(() => save(APPTS_KEY, appointments), [appointments]);
+  const refreshClinics = useCallback(async () => {
+    const data = await api('/clinics');
+    setClinics(data.clinics || []);
+    return data.clinics || [];
+  }, []);
 
-  // --- Clínicas ---
-  const addClinic = (data, ownerAdmin) => {
-    const clinic = {
-      id: uid('clinic'),
-      name: data.name.trim(),
-      address: data.address.trim(),
-      phone: data.phone?.trim() || '',
-      email: data.email?.trim() || '',
-      description: data.description?.trim() || '',
-      schedule: data.schedule || DEFAULT_SCHEDULE,
-      slotMinutes: Number(data.slotMinutes) || 30,
-      services: Array.isArray(data.services) ? data.services.filter(Boolean) : [],
-    };
-    setClinics((prev) => [...prev, clinic]);
+  const refreshAppointments = useCallback(async () => {
+    if (!currentUser) { setAppointments([]); return []; }
+    const data = await api('/appointments');
+    setAppointments(data.appointments || []);
+    return data.appointments || [];
+  }, [currentUser]);
 
-    let confirmation = null;
-    if (ownerAdmin?.email && ownerAdmin?.password) {
-      const normalized = ownerAdmin.email.trim().toLowerCase();
-      if (users.some((u) => u.email.toLowerCase() === normalized)) {
-        // Revertir clínica si el correo ya existe
-        setClinics((prev) => prev.filter((c) => c.id !== clinic.id));
-        return { ok: false, error: 'Ya existe un usuario con ese correo de administrador.' };
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const [cData] = await Promise.all([api('/clinics')]);
+        if (!mounted) return;
+        setClinics(cData.clinics || []);
+      } catch {
+        if (mounted) setClinics([]);
+      } finally {
+        if (mounted) setLoading(false);
       }
-      const admin = {
-        id: uid('user'),
-        name: ownerAdmin.name.trim(),
-        email: normalized,
-        password: ownerAdmin.password,
-        role: 'admin',
-        clinicId: clinic.id,
-        status: 'pending',
-        confirmationToken: uid('token'),
-        createdAt: new Date().toISOString(),
-      };
-      updateUsers((prev) => [...prev, admin]);
-      confirmation = buildConfirmation(admin, clinic.name);
+    })();
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    if (authLoading) return;
+    if (!currentUser) { setAppointments([]); return; }
+    api('/appointments')
+      .then((d) => { if (mounted) setAppointments(d.appointments || []); })
+      .catch(() => { if (mounted) setAppointments([]); });
+    return () => { mounted = false; };
+  }, [currentUser, authLoading]);
+
+  const addClinic = async (clinic, ownerAdmin) => {
+    try {
+      const data = await api('/clinics', { method: 'POST', body: JSON.stringify({ clinic, ownerAdmin }) });
+      await refreshClinics();
+      return { ok: true, clinic: data.clinic, confirmation: data.confirmation };
+    } catch (err) {
+      return { ok: false, error: err.message };
     }
-
-    return { ok: true, clinic, confirmation };
   };
 
-  const updateClinic = (id, patch) => {
-    setClinics((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-  };
-
-  const deleteClinic = (id) => {
-    setClinics((prev) => prev.filter((c) => c.id !== id));
-    updateUsers((prev) => prev.map((u) => (u.clinicId === id ? { ...u, clinicId: null } : u)));
-    setAppointments((prev) => prev.filter((a) => a.clinicId !== id));
-  };
-
-  // --- Administradores de clínica ---
-  const addClinicAdmin = ({ name, email, password, clinicId }) => {
-    const normalized = email.trim().toLowerCase();
-    if (users.some((u) => u.email.toLowerCase() === normalized)) {
-      return { ok: false, error: 'Ya existe un usuario con ese correo.' };
+  const updateClinic = async (id, patch) => {
+    try {
+      const data = await api(`/clinics/${id}`, { method: 'PUT', body: JSON.stringify({ clinic: patch }) });
+      await refreshClinics();
+      return { ok: true, clinic: data.clinic };
+    } catch (err) {
+      return { ok: false, error: err.message };
     }
-    const clinic = clinics.find((c) => c.id === clinicId);
-    const admin = {
-      id: uid('user'),
-      name: name.trim(),
-      email: normalized,
-      password,
-      role: 'admin',
-      clinicId,
-      status: 'pending',
-      confirmationToken: uid('token'),
-      createdAt: new Date().toISOString(),
-    };
-    updateUsers((prev) => [...prev, admin]);
-    return { ok: true, admin, confirmation: buildConfirmation(admin, clinic?.name || 'la clínica') };
   };
 
-  const resendConfirmation = (userId) => {
-    let confirmation = null;
-    updateUsers((prev) =>
-      prev.map((u) => {
-        if (u.id !== userId) return u;
-        const token = uid('token');
-        const next = { ...u, confirmationToken: token, status: 'pending' };
-        const clinic = clinics.find((c) => c.id === u.clinicId);
-        confirmation = buildConfirmation(next, clinic?.name || 'la clínica');
-        return next;
-      }),
-    );
-    if (!confirmation) return { ok: false, error: 'Usuario no encontrado.' };
-    return { ok: true, confirmation };
+  const deleteClinic = async (id) => {
+    try {
+      await api(`/clinics/${id}`, { method: 'DELETE' });
+      await refreshClinics();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   };
 
-  const removeUser = (id) => {
-    updateUsers((prev) => prev.filter((u) => u.id !== id));
+  const addClinicAdmin = async ({ name, email, password, clinicId }) => {
+    try {
+      const data = await api('/users/clinic-admins', { method: 'POST', body: JSON.stringify({ name, email, password, clinicId }) });
+      return { ok: true, user: data.user, confirmation: data.confirmation };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   };
 
-  // --- Citas ---
-  const addAppointment = (data) => {
-    const apt = {
-      ...data,
-      id: uid('apt'),
-      status: 'pendiente',
-      createdAt: new Date().toISOString(),
-    };
-    setAppointments((prev) => [apt, ...prev]);
-    return { ok: true, appointment: apt };
+  const resendConfirmation = async (userId) => {
+    try {
+      const data = await api(`/users/${userId}/resend-confirmation`, { method: 'POST' });
+      return { ok: true, confirmation: data.confirmation };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   };
 
-  const updateAppointment = (id, patch) => {
-    setAppointments((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  const removeUser = async (id) => {
+    try {
+      await api(`/users/${id}`, { method: 'DELETE' });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   };
 
-  const deleteAppointment = (id) => {
-    setAppointments((prev) => prev.filter((a) => a.id !== id));
+  const getUsers = async (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    const data = await api(`/users${qs ? `?${qs}` : ''}`);
+    return data.users || [];
   };
 
-  const value = useMemo(
-    () => ({
-      clinics,
-      appointments,
-      addClinic,
-      updateClinic,
-      deleteClinic,
-      addClinicAdmin,
-      resendConfirmation,
-      removeUser,
-      addAppointment,
-      updateAppointment,
-      deleteAppointment,
-    }),
-    [clinics, appointments, users],
-  );
+  const getClinicAdmins = async (clinicId) => {
+    const data = await api(`/users?clinicId=${encodeURIComponent(clinicId)}&role=admin`);
+    return data.users || [];
+  };
+
+  const addAppointment = async (payload) => {
+    try {
+      const data = await api('/appointments', { method: 'POST', body: JSON.stringify(payload) });
+      await refreshAppointments();
+      return { ok: true, appointment: data.appointment };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  };
+
+  const updateAppointmentStatus = async (id, status) => {
+    try {
+      const data = await api(`/appointments/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      await refreshAppointments();
+      return { ok: true, appointment: data.appointment };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  };
+
+  const value = useMemo(() => ({
+    clinics, appointments, loading,
+    refreshClinics, refreshAppointments,
+    addClinic, updateClinic, deleteClinic,
+    addClinicAdmin, resendConfirmation, removeUser, getUsers, getClinicAdmins,
+    addAppointment, updateAppointmentStatus,
+  }), [clinics, appointments, loading, currentUser]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

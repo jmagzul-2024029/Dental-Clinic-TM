@@ -9,6 +9,8 @@ import ClinicDetail from './pages/ClinicDetail';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ConfirmAccount from './pages/ConfirmAccount';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import BookAppointment from './pages/BookAppointment';
 import UserAppointments from './pages/UserAppointments';
 import AdminDashboard from './pages/AdminDashboard';
@@ -36,6 +38,8 @@ export default function App() {
               <Route path="/login" element={<Login />} />
               <Route path="/registro" element={<Register />} />
               <Route path="/confirmar/:token" element={<ConfirmAccount />} />
+              <Route path="/recuperar-contrasena" element={<ForgotPassword />} />
+              <Route path="/restablecer-contrasena/:token" element={<ResetPassword />} />
 
               <Route
                 path="/agendar"

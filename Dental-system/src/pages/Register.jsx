@@ -15,7 +15,7 @@ export default function Register() {
     if (currentUser) navigate(from, { replace: true });
   }, [currentUser, from, navigate]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     if (form.password.length < 6) {
@@ -26,7 +26,7 @@ export default function Register() {
       setError('Las contraseñas no coinciden.');
       return;
     }
-    const res = register({ name: form.name, email: form.email, password: form.password });
+    const res = await register({ name: form.name, email: form.email, password: form.password });
     if (!res.ok) {
       setError(res.error);
       return;

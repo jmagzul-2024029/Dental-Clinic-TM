@@ -11,12 +11,14 @@ export default function ConfirmAccount() {
   useEffect(() => {
     if (handled.current) return;
     handled.current = true;
-    const res = confirmAccount(token);
-    if (res.ok) {
-      setResult({ status: 'success', message: `La cuenta ${res.email} fue confirmada correctamente. Ya puedes iniciar sesión.` });
-    } else {
-      setResult({ status: 'error', message: res.error });
-    }
+    (async () => {
+      const res = await confirmAccount(token);
+      if (res.ok) {
+        setResult({ status: 'success', message: `La cuenta ${res.email} fue confirmada correctamente. Ya puedes iniciar sesión.` });
+      } else {
+        setResult({ status: 'error', message: res.error });
+      }
+    })();
   }, [token, confirmAccount]);
 
   return (

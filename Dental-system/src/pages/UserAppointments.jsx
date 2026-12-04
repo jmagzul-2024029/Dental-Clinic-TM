@@ -4,7 +4,7 @@ import { useData } from '../context/DataContext';
 
 export default function UserAppointments() {
   const { currentUser } = useAuth();
-  const { appointments, clinics, updateAppointment } = useData();
+  const { appointments, clinics, updateAppointmentStatus } = useData();
 
   const mine = appointments
     .filter((a) => a.patientId === currentUser.id)
@@ -12,9 +12,9 @@ export default function UserAppointments() {
 
   const clinicName = (id) => clinics.find((c) => c.id === id)?.name || 'Clínica eliminada';
 
-  const cancel = (id) => {
+  const cancel = async (id) => {
     if (window.confirm('¿Deseas cancelar esta cita?')) {
-      updateAppointment(id, { status: 'cancelada' });
+      await updateAppointmentStatus(id, 'cancelada');
     }
   };
 

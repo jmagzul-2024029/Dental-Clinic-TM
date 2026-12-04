@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export default function Login() {
-  const { login, currentUser } = useAuth();
+  const { login, currentUser, sessionExpired, setSessionExpired } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from?.pathname || null;
@@ -24,10 +24,11 @@ export default function Login() {
     navigate(dest, { replace: true });
   }, [currentUser, from, navigate]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    const res = login(form.email, form.password);
+    setSessionExpired(false);
+    const res = await login(form.email, form.password);
     if (!res.ok) {
       setError(res.error);
       return;
@@ -47,6 +48,7 @@ export default function Login() {
         <h1>Iniciar sesión</h1>
         <p>Accede para agendar y gestionar tus citas.</p>
 
+        {sessionExpired && <div className="alert alert-error">Tu sesión expiró o ya no es válida. Inicia sesión nuevamente.</div>}
         {error && <div className="alert alert-error">{error}</div>}
 
         <form onSubmit={handleSubmit}>
@@ -78,16 +80,16 @@ export default function Login() {
         </form>
 
         <div className="auth-footer">
-          ¿No tienes cuenta? <Link to="/registro" state={location.state}>Regístrate</Link>
+          <Link to="/recuperar-contrasena">¿Olvidaste tu contraseña?</Link>
+          <div className="mt-1">¿No tienes cuenta? <Link to="/registro" state={location.state}>Regístrate</Link></div>
         </div>
 
         <div className="demo-creds">
-          <h4>Credenciales de prueba</h4>
+          <h4>Credencial inicial</h4>
           <ul>
-            <li><strong>Super Admin:</strong> <code>super@dentalcare.com</code> / <code>super123</code></li>
-            <li><strong>Admin Clínica:</strong> <code>admin.centro@dentalcare.com</code> / <code>admin123</code></li>
-            <li><strong>Usuario:</strong> <code>maria@email.com</code> / <code>user123</code></li>
+            <li><strong>Super Admin:</strong> <code>systemclinica416@gmail.com</code> / <code>Admin123!</code></li>
           </ul>
+          <p className="text-sm text-muted mt-1">Los administradores de clínica se crean desde el panel del super admin y deben confirmar su correo.</p>
         </div>
       </div>
     </div>

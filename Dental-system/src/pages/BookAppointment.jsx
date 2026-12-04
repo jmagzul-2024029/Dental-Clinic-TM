@@ -54,7 +54,8 @@ export default function BookAppointment() {
       const next = { ...prev, [key]: value };
       if (key === 'clinicId') {
         const clinic = clinics.find((c) => c.id === value);
-        if (clinic && !clinic.services.includes(prev.service)) next.service = '';
+        const names = (clinic?.services || []).map((s) => typeof s === 'string' ? s : s.name);
+        if (clinic && !names.includes(prev.service)) next.service = '';
         next.time = '';
       }
       if (key === 'date') next.time = '';
@@ -68,7 +69,7 @@ export default function BookAppointment() {
     setForm((prev) => ({ ...prev, time }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
@@ -99,16 +100,14 @@ export default function BookAppointment() {
       return;
     }
 
-    addAppointment({
+    const res = await addAppointment({
       clinicId: form.clinicId,
-      patientId: currentUser.id,
-      patientName: currentUser.name,
-      patientEmail: currentUser.email,
       service: form.service,
       date: form.date,
       time: form.time,
       notes: form.notes.trim(),
     });
+    if (!res.ok) { setError(res.error); return; }
 
     setSuccess('Cita agendada correctamente. Te redirigiremos a "Mis citas".');
     setForm((prev) => ({ ...prev, service: '', date: '', time: '', notes: '' }));
